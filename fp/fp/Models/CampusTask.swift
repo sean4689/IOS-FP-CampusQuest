@@ -7,6 +7,8 @@ struct CampusTask: Identifiable, Codable, Hashable {
     var actions: [TaskAction]
     var isArchived: Bool
     var completedAt: Date?
+    var dueDate: Date?
+    var locationNote: String?
 
     init(
         id: UUID = UUID(),
@@ -14,7 +16,9 @@ struct CampusTask: Identifiable, Codable, Hashable {
         location: CampusLocation,
         actions: [TaskAction],
         isArchived: Bool = false,
-        completedAt: Date? = nil
+        completedAt: Date? = nil,
+        dueDate: Date? = nil,
+        locationNote: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -22,9 +26,16 @@ struct CampusTask: Identifiable, Codable, Hashable {
         self.actions = actions
         self.isArchived = isArchived
         self.completedAt = completedAt
+        self.dueDate = dueDate
+        self.locationNote = locationNote
     }
 
     var progressText: String {
         "\(actions.filter(\.isCompleted).count)/\(actions.count)"
+    }
+
+    var daysUntilDue: Int? {
+        guard let dueDate else { return nil }
+        return Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: Calendar.current.startOfDay(for: dueDate)).day
     }
 }

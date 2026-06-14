@@ -3,6 +3,14 @@ import SwiftUI
 struct MainTabView: View {
     @EnvironmentObject private var taskViewModel: TaskViewModel
 
+    init() {
+        let tabBarAppearance = UITabBarAppearance()
+        tabBarAppearance.configureWithOpaqueBackground()
+        tabBarAppearance.backgroundColor = UIColor(Color(hex: 0x2B1D16))
+        UITabBar.appearance().standardAppearance = tabBarAppearance
+        UITabBar.appearance().scrollEdgeAppearance = tabBarAppearance
+    }
+
     var body: some View {
         TabView {
             MapView()
@@ -12,12 +20,12 @@ struct MainTabView: View {
 
             TaskListView()
                 .tabItem {
-                    Label("任務", systemImage: "checklist")
+                    Label("委託", systemImage: "scroll")
                 }
 
             HistoryView()
                 .tabItem {
-                    Label("收藏", systemImage: "archivebox")
+                    Label("典藏", systemImage: "archivebox")
                 }
 
             SettingsView()
@@ -25,6 +33,7 @@ struct MainTabView: View {
                     Label("設定", systemImage: "gearshape")
                 }
         }
+        .tint(MagicTheme.gold)
         .animation(.easeInOut(duration: 0.25), value: taskViewModel.activeTasks)
         .animation(.easeInOut(duration: 0.25), value: taskViewModel.archivedTasks)
     }

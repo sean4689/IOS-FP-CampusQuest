@@ -1,162 +1,438 @@
 import SwiftUI
 
+// MARK: - MapView
+
 struct MapView: View {
     @EnvironmentObject private var taskViewModel: TaskViewModel
     @StateObject private var mapViewModel = MapViewModel()
     @State private var selectedGroup: MapLocationGroup?
 
+    // Zoom & Pan state
+    @State private var mapScale: CGFloat = 1.0
+    @State private var lastScale: CGFloat = 1.0
+    @State private var mapOffset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+
+    private let minScale: CGFloat = 1.0
+    private let maxScale: CGFloat = 4.0
+
     private var locationGroups: [MapLocationGroup] {
         mapViewModel.activeLocationGroups(from: taskViewModel.tasks)
     }
 
+    private func groupUrgencyColor(_ group: MapLocationGroup) -> Color {
+        let minDays = group.tasks.compactMap(\.daysUntilDue).min()
+        return MagicTheme.urgencyColor(daysRemaining: minDays)
+    }
+
+    private var campusImage: Image {
+        if let path = Bundle.main.path(forResource: "image1", ofType: "webp"),
+           let uiImage = UIImage(contentsOfFile: path) {
+            return Image(uiImage: uiImage)
+        }
+        return Image(systemName: "map")
+    }
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                campusMap
-                    .frame(maxWidth: .infinity)
-                    .aspectRatio(0.78, contentMode: .fit)
-                    .padding(.horizontal)
+            ZStack {
+                MagicTheme.background
+                    .ignoresSafeArea()
 
-                locationSummary
+                ScrollView {
+                    VStack(spacing: 18) {
+                        mapHeader
+                        campusMap
+                        locationSummary
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 18)
+                }
             }
-            .padding(.vertical)
-            .navigationTitle("校園任務地圖")
+            .navigationTitle("地圖")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
         }
     }
+
+    // MARK: - Header
+
+    private var mapHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("中原魔法校園")
+                .font(.system(.title2, design: .serif).weight(.bold))
+                .foregroundStyle(MagicTheme.lightText)
+
+            Text("有委託的地點會在地圖上浮現魔法標記。")
+                .font(.subheadline)
+                .foregroundStyle(MagicTheme.lightTextMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - Campus Map (zoomable + pannable)
 
     private var campusMap: some View {
         GeometryReader { proxy in
+            let size = proxy.size
+
             ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(.green.opacity(0.14))
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(MagicTheme.parchment)
+                    .shadow(color: MagicTheme.cardShadow, radius: 14, x: 0, y: 6)
 
-                mapPaths
+                // Zoomable container: image + markers move together
+                ZStack {
+                    campusImage
+                        .resizable()
+                        .scaledToFit()
+                        .saturation(0.92)
+                        .contrast(1.03)
+                        .overlay(
+                            MagicTheme.goldLight.opacity(0.08)
+                                .blendMode(.overlay)
+                        )
 
-                ForEach(CampusLocation.allLocations) { location in
-                    buildingLabel(location)
-                        .position(x: proxy.size.width * location.mapX, y: proxy.size.height * location.mapY)
+                    // Markers on image coordinate space
+                    ForEach(locationGroups) { group in
+                        FloatingMarker(
+                            group: group,
+                            isSelected: selectedGroup?.id == group.id,
+                            urgencyColor: groupUrgencyColor(group)
+                        ) {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
+                                selectedGroup = selectedGroup?.id == group.id ? nil : group
+                            }
+                        }
+                        .position(
+                            x: size.width * group.location.mapX,
+                            y: size.height * group.location.mapY
+                        )
+                    }
                 }
+                .scaleEffect(mapScale)
+                .offset(mapOffset)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .padding(6)
 
-                ForEach(locationGroups) { group in
-                    marker(for: group)
-                        .position(x: proxy.size.width * group.location.mapX, y: proxy.size.height * group.location.mapY - 34)
-                }
+                // Gold border (fixed, not zoomed)
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [MagicTheme.gold.opacity(0.7), MagicTheme.goldLight.opacity(0.4)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 2.2
+                    )
+                    .padding(6)
 
+                // Callout (fixed overlay, not zoomed)
                 if let selectedGroup {
                     callout(for: selectedGroup)
-                        .frame(width: min(proxy.size.width - 40, 300))
-                        .position(x: proxy.size.width / 2, y: proxy.size.height - 104)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .frame(width: min(size.width - 32, 330))
+                        .position(x: size.width / 2, y: size.height - 92)
+                        .transition(.scale(scale: 0.88).combined(with: .opacity))
+                        .zIndex(10)
                 }
             }
-            .clipped()
-        }
-    }
+            .overlay(alignment: .topTrailing) {
+                HStack(spacing: 8) {
+                    if mapScale > 1.05 {
+                        Button {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                                mapScale = 1.0
+                                lastScale = 1.0
+                                mapOffset = .zero
+                                lastOffset = .zero
+                            }
+                        } label: {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(MagicTheme.ink)
+                                .frame(width: 30, height: 30)
+                                .background(MagicTheme.goldLight.opacity(0.65), in: Circle())
+                                .overlay(Circle().stroke(MagicTheme.gold.opacity(0.5), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.scale.combined(with: .opacity))
+                    }
 
-    private var mapPaths: some View {
-        ZStack {
-            Path { path in
-                path.move(to: CGPoint(x: 24, y: 80))
-                path.addLine(to: CGPoint(x: 340, y: 80))
-                path.move(to: CGPoint(x: 52, y: 210))
-                path.addLine(to: CGPoint(x: 330, y: 330))
-                path.move(to: CGPoint(x: 180, y: 40))
-                path.addLine(to: CGPoint(x: 180, y: 420))
+                    compassBadge
+                }
+                .padding(16)
             }
-            .stroke(.secondary.opacity(0.28), style: StrokeStyle(lineWidth: 10, lineCap: .round))
-
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(.secondary.opacity(0.18), lineWidth: 1)
-        }
-    }
-
-    private func buildingLabel(_ location: CampusLocation) -> some View {
-        Text(location.name)
-            .font(.caption2.weight(.semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(.background.opacity(0.9), in: Capsule())
-            .overlay(Capsule().stroke(.secondary.opacity(0.2), lineWidth: 1))
-    }
-
-    private func marker(for group: MapLocationGroup) -> some View {
-        Button {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
-                selectedGroup = selectedGroup?.id == group.id ? nil : group
-            }
-        } label: {
-            VStack(spacing: 2) {
-                Image(systemName: "mappin.circle.fill")
-                    .font(.title)
-                    .foregroundStyle(.red)
-                    .shadow(radius: 2, y: 1)
-                Text("\(group.tasks.count)")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .padding(4)
-                    .background(.blue, in: Circle())
+            .contentShape(Rectangle())
+            .gesture(mapGestures(containerSize: size))
+            .onTapGesture(count: 2) {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
+                    if mapScale > 1.5 {
+                        mapScale = 1.0
+                        lastScale = 1.0
+                        mapOffset = .zero
+                        lastOffset = .zero
+                    } else {
+                        mapScale = 2.5
+                        lastScale = 2.5
+                    }
+                }
             }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(group.location.name) 有 \(group.tasks.count) 個未完成任務")
+        .aspectRatio(1450.0 / 1085.0, contentMode: .fit)
     }
+
+    // MARK: - Gestures
+
+    private func mapGestures(containerSize: CGSize) -> some Gesture {
+        let drag = DragGesture()
+            .onChanged { value in
+                guard mapScale > 1.0 else { return }
+                mapOffset = CGSize(
+                    width: lastOffset.width + value.translation.width,
+                    height: lastOffset.height + value.translation.height
+                )
+            }
+            .onEnded { _ in
+                lastOffset = clampOffset(mapOffset, scale: mapScale, size: containerSize)
+                withAnimation(.easeOut(duration: 0.2)) {
+                    mapOffset = lastOffset
+                }
+            }
+
+        let magnify = MagnifyGesture()
+            .onChanged { value in
+                let proposed = lastScale * value.magnification
+                mapScale = min(max(proposed, minScale), maxScale)
+            }
+            .onEnded { _ in
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                    if mapScale < minScale { mapScale = minScale }
+                    if mapScale > maxScale { mapScale = maxScale }
+                    lastScale = mapScale
+                    let clamped = clampOffset(mapOffset, scale: mapScale, size: containerSize)
+                    mapOffset = clamped
+                    lastOffset = clamped
+                }
+            }
+
+        return magnify.simultaneously(with: drag)
+    }
+
+    private func clampOffset(_ offset: CGSize, scale: CGFloat, size: CGSize) -> CGSize {
+        let maxX = max((size.width * (scale - 1)) / 2, 0)
+        let maxY = max((size.height * (scale - 1)) / 2, 0)
+        return CGSize(
+            width: min(max(offset.width, -maxX), maxX),
+            height: min(max(offset.height, -maxY), maxY)
+        )
+    }
+
+    // MARK: - Compass Badge
+
+    private var compassBadge: some View {
+        Label("活躍 \(locationGroups.count)", systemImage: "sparkles")
+            .font(.caption.weight(.bold))
+            .foregroundStyle(MagicTheme.ink)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(MagicTheme.goldLight.opacity(0.65), in: Capsule())
+            .overlay(Capsule().stroke(MagicTheme.gold.opacity(0.5), lineWidth: 1))
+            .shadow(color: MagicTheme.cardShadow, radius: 4, x: 0, y: 2)
+    }
+
+    // MARK: - Callout
 
     private func callout(for group: MapLocationGroup) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(group.location.name)
-                    .font(.headline)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(group.location.name)
+                        .font(.system(.headline, design: .serif).weight(.bold))
+                        .foregroundStyle(MagicTheme.ink)
+                    Text(group.location.name)
+                        .font(.caption)
+                        .foregroundStyle(MagicTheme.mutedInk)
+                }
+
                 Spacer()
+
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         selectedGroup = nil
                     }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                        .font(.title3)
+                        .foregroundStyle(MagicTheme.ruby.opacity(0.75))
                 }
                 .buttonStyle(.plain)
             }
 
             ForEach(group.tasks) { task in
+                let taskUrgency = MagicTheme.urgencyColor(daysRemaining: task.daysUntilDue)
                 HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "circle.fill")
-                        .font(.system(size: 7))
-                        .foregroundStyle(.blue)
+                    Circle()
+                        .fill(taskUrgency)
+                        .frame(width: 8, height: 8)
                         .padding(.top, 6)
+
                     VStack(alignment: .leading, spacing: 2) {
                         Text(task.name)
                             .font(.subheadline.weight(.semibold))
-                        Text("進度 \(task.progressText)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MagicTheme.ink)
+                        if let note = task.locationNote {
+                            Text(note)
+                                .font(.caption)
+                                .foregroundStyle(MagicTheme.goldLight)
+                        }
+                        HStack(spacing: 8) {
+                            Text("完成度 \(task.progressText)")
+                                .font(.caption)
+                                .foregroundStyle(MagicTheme.mutedInk)
+                            if let dueDate = task.dueDate {
+                                Text(dueDate.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.caption)
+                                    .foregroundStyle(taskUrgency)
+                            }
+                        }
                     }
                 }
             }
         }
         .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.2), lineWidth: 1))
-        .shadow(radius: 12, y: 5)
+        .background(MagicTheme.parchment.opacity(0.97), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(MagicTheme.gold.opacity(0.6), lineWidth: 1.4)
+        )
+        .shadow(color: MagicTheme.cardShadow, radius: 12, x: 0, y: 6)
     }
 
+    // MARK: - Location Summary
+
     private var locationSummary: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("地圖上的魔法回響")
+                .font(.system(.headline, design: .serif).weight(.bold))
+                .foregroundStyle(MagicTheme.ink)
+
             if locationGroups.isEmpty {
-                ContentUnavailableView("目前沒有地圖任務", systemImage: "mappin.slash", description: Text("新增任務後，對應地點會出現在地圖上。"))
-                    .transition(.opacity)
+                ContentUnavailableView(
+                    "目前沒有浮現的委託",
+                    systemImage: "sparkles",
+                    description: Text("建立委託後，對應地點會在地圖上發光。")
+                )
+                .foregroundStyle(MagicTheme.mutedInk)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
             } else {
-                List(locationGroups) { group in
-                    HStack {
-                        Text(group.location.name)
-                        Spacer()
-                        Text("\(group.tasks.count) 項")
-                            .foregroundStyle(.secondary)
+                VStack(spacing: 10) {
+                    ForEach(locationGroups) { group in
+                        Button {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
+                                selectedGroup = group
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "sparkles")
+                                    .foregroundStyle(MagicTheme.gold)
+                                    .frame(width: 28, height: 28)
+                                    .background(MagicTheme.goldLight.opacity(0.25), in: Circle())
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(group.location.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(MagicTheme.ink)
+                                    Text(group.location.name)
+                                        .font(.caption)
+                                        .foregroundStyle(MagicTheme.mutedInk)
+                                }
+
+                                Spacer()
+
+                                Text("\(group.tasks.count) 份")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(MagicTheme.ruby)
+                            }
+                            .padding(12)
+                            .background(MagicTheme.parchment.opacity(0.9), in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(MagicTheme.gold.opacity(0.3), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
-                .listStyle(.plain)
+            }
+        }
+        .padding(14)
+        .background(MagicTheme.parchment, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(MagicTheme.gold.opacity(0.45), lineWidth: 1.2)
+        )
+        .shadow(color: MagicTheme.cardShadow, radius: 8, x: 0, y: 4)
+    }
+}
+
+// MARK: - Floating Marker
+
+private struct FloatingMarker: View {
+    let group: MapLocationGroup
+    let isSelected: Bool
+    let urgencyColor: Color
+    let onTap: () -> Void
+
+    @State private var isAnimating = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: onTap) {
+            ZStack {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [urgencyColor.opacity(0.35), urgencyColor.opacity(0.0)],
+                            center: .center,
+                            startRadius: 4,
+                            endRadius: 28
+                        )
+                    )
+                    .frame(width: 56, height: 56)
+                    .scaleEffect(isAnimating ? 1.18 : 0.92)
+                    .opacity(isAnimating ? 0.5 : 0.85)
+
+                Circle()
+                    .stroke(urgencyColor.opacity(0.8), lineWidth: 2)
+                    .frame(width: 34, height: 34)
+                    .shadow(color: urgencyColor.opacity(0.4), radius: 4)
+
+                Image(systemName: "sparkle")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(urgencyColor)
+                    .shadow(color: urgencyColor.opacity(0.6), radius: 5)
+
+                Text("\(group.tasks.count)")
+                    .font(.caption2.weight(.black))
+                    .foregroundStyle(.white)
+                    .frame(width: 18, height: 18)
+                    .background(urgencyColor, in: Circle())
+                    .overlay(Circle().stroke(MagicTheme.parchment, lineWidth: 1.2))
+                    .offset(x: 17, y: -16)
+            }
+            .offset(y: isSelected ? -6 : (isAnimating ? -3 : 0))
+            .scaleEffect(isSelected ? 1.12 : 1.0)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(group.location.name) 有 \(group.tasks.count) 個未完成委託")
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(
+                .easeInOut(duration: 1.6)
+                .repeatForever(autoreverses: true)
+            ) {
+                isAnimating = true
             }
         }
     }

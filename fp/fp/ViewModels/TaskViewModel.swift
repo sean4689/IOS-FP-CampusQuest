@@ -24,7 +24,7 @@ final class TaskViewModel: ObservableObject {
         activeTasks.filter { $0.location.id == location.id }
     }
 
-    func addTask(name: String, location: CampusLocation, actionContents: [String]) {
+    func addTask(name: String, location: CampusLocation, actionContents: [String], dueDate: Date? = nil, locationNote: String? = nil) {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
 
@@ -36,8 +36,11 @@ final class TaskViewModel: ObservableObject {
             ? [TaskAction(content: trimmedName)]
             : cleanedActions.map { TaskAction(content: $0) }
 
+        let trimmedNote = locationNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalNote = (trimmedNote?.isEmpty ?? true) ? nil : trimmedNote
+
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-            tasks.insert(CampusTask(name: trimmedName, location: location, actions: actions), at: 0)
+            tasks.insert(CampusTask(name: trimmedName, location: location, actions: actions, dueDate: dueDate, locationNote: finalNote), at: 0)
         }
         persist()
     }

@@ -6,8 +6,13 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		72ACFF6D2FDBED9F00572F4D /* spec.txt in Resources */ = {isa = PBXBuildFile; fileRef = 72ACFF6C2FDBED9F00572F4D /* spec.txt */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		7256B4C62FD6B45D00E6E0F1 /* fp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = fp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		72ACFF6C2FDBED9F00572F4D /* spec.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = spec.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -38,6 +43,7 @@
 				7256B4E02FD6BFE600E6E0F1 /* Services */,
 				7256B4E12FD6BFE600E6E0F1 /* ViewModels */,
 				7256B4E22FD6BFE600E6E0F1 /* Views */,
+				72ACFF6C2FDBED9F00572F4D /* spec.txt */,
 			);
 			sourceTree = "<group>";
 		};
@@ -141,6 +147,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				72ACFF6D2FDBED9F00572F4D /* spec.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
